@@ -1,0 +1,424 @@
+{
+  "md5": "8f8e6d94ba88f976f4d8290cb2dea7fd",
+  "profile": {
+    "rows": 541909,
+    "columns": 8,
+    "distinct_invoices": 25900,
+    "distinct_stockcodes": 4070,
+    "distinct_customers": 4372,
+    "distinct_countries": 38,
+    "date_min": "2010-12-01 08:26:00",
+    "date_max": "2011-12-09 12:50:00",
+    "missing_description": 1454,
+    "missing_customer": 135080,
+    "invoiceno_int": 532618,
+    "invoiceno_str": 9291,
+    "stockcode_int": 487036,
+    "stockcode_str": 54873,
+    "cancellation_rows": 9288,
+    "neg_qty_rows": 10624,
+    "zero_price_rows": 2515,
+    "neg_price_rows": 2,
+    "gross_amount_all_rows": 9747747.93
+  },
+  "log": [
+    {
+      "LogID": "CL-01",
+      "Issue": "Mixed data types in identifier columns (InvoiceNo, StockCode)",
+      "Field(s)": "InvoiceNo, StockCode",
+      "Records affected": 64164,
+      "Action": "Cast both columns to text.",
+      "Rationale": "Identifiers are labels, not quantities. Excel stored purely numeric codes as numbers and codes with letters as text, which breaks joins and sorting. Cancellation prefix 'C' and codes such as 85123A require text.",
+      "Impact / note": "InvoiceNo: 532,618 numeric / 9,291 text. StockCode: 487,036 numeric / 54,873 text."
+    },
+    {
+      "LogID": "CL-02",
+      "Issue": "CustomerID stored as decimal because of blanks",
+      "Field(s)": "CustomerID",
+      "Records affected": 135080,
+      "Action": "Cast to whole-number text; blanks kept as missing (not imputed).",
+      "Rationale": "A customer ID is a label. Decimal storage (17850.0) would break joins to a customer table in SQL/Power BI.",
+      "Impact / note": ""
+    },
+    {
+      "LogID": "CL-03",
+      "Issue": "Description stored as a number",
+      "Field(s)": "Description",
+      "Records affected": 1,
+      "Action": "Cast to text.",
+      "Rationale": "Free-text field must be text.",
+      "Impact / note": "Value(s) found: [20713]"
+    },
+    {
+      "LogID": "CL-04",
+      "Issue": "Leading/trailing/repeated spaces in Description",
+      "Field(s)": "Description",
+      "Records affected": 128367,
+      "Action": "Trimmed and collapsed repeated spaces.",
+      "Rationale": "Invisible whitespace makes identical products look different in group-bys and joins.",
+      "Impact / note": "Trailing: 112,626; leading: 1,271; repeated internal spaces: 22,290 (rows can overlap)."
+    },
+    {
+      "LogID": "CL-05",
+      "Issue": "Inconsistent letter case in Description",
+      "Field(s)": "Description",
+      "Records affected": 3036,
+      "Action": "Converted to upper case (the dominant convention in the file).",
+      "Rationale": "Mixed case (e.g. 'Manual', 'check', 'damaged') splits otherwise identical labels.",
+      "Impact / note": "Original text remains in the raw file; RawRowID links every clean row back to it."
+    },
+    {
+      "LogID": "CL-06",
+      "Issue": "Lower-case variants of StockCode",
+      "Field(s)": "StockCode",
+      "Records affected": 1977,
+      "Action": "Converted to upper case.",
+      "Rationale": "The same product appeared as e.g. '47566B' and '47566b', which fragments product-level totals.",
+      "Impact / note": "117 lower-case codes affected; distinct StockCodes fell by 112 (these existed in both forms)."
+    },
+    {
+      "LogID": "CL-07",
+      "Issue": "Exact duplicate rows (all 8 business columns identical)",
+      "Field(s)": "All",
+      "Records affected": 5268,
+      "Action": "Removed the 2nd+ copy; kept the first. Removed rows exported to removed_duplicates.csv.",
+      "Rationale": "The file has no line-number column, so identical lines cannot be proven to be separate scans of the same item. Treated as duplicate system records. ASSUMPTION - run a sensitivity check if exact line counts matter.",
+      "Impact / note": "Raw duplicate count before standardisation: 5,268. Surplus value removed (Qty x Price): GBP 21,740.98. Repeated InvoiceNo+StockCode with DIFFERENT quantity/price/time were NOT removed."
+    },
+    {
+      "LogID": "CL-08",
+      "Issue": "Non-standard country names",
+      "Field(s)": "Country",
+      "Records affected": 8533,
+      "Action": "Renamed EIRE->Ireland, RSA->South Africa, USA->United States.",
+      "Rationale": "Aligns labels with standard country names so the field joins to reference/geo tables.",
+      "Impact / note": "'Unspecified' (442 rows) and 'European Community' (61 rows) left as-is: they cannot be resolved to a country without assumptions. Filter them out of country-level maps."
+    },
+    {
+      "LogID": "CL-09",
+      "Issue": "Customers recorded in more than one country",
+      "Field(s)": "CustomerID, Country",
+      "Records affected": 924,
+      "Action": "Reported only - no change.",
+      "Rationale": "Could be genuine (shipping to different countries) or an ID collision. Cannot be resolved from this file.",
+      "Impact / note": "8 customers affected, all in non-UK markets."
+    },
+    {
+      "LogID": "CL-10",
+      "Issue": "Cancellation invoices (InvoiceNo starts with 'C')",
+      "Field(s)": "InvoiceNo, Quantity",
+      "Records affected": 9251,
+      "Action": "Flagged IsCancellation; kept with negative quantity.",
+      "Rationale": "Needed to compute net revenue and return rates. Verified every C-invoice line has negative quantity.",
+      "Impact / note": "Gross sales = non-cancellation Product lines; net = gross + cancellations."
+    },
+    {
+      "LogID": "CL-11",
+      "Issue": "Non-product lines mixed with product sales (postage, manual entries, fees, discounts, samples, bank charges, Amazon fees)",
+      "Field(s)": "StockCode",
+      "Records affected": 2903,
+      "Action": "Classified as LineType = 'Fee / Service' (codes: AMAZONFEE, BANK CHARGES, C2, CRUK, D, DOT, M, POST, S).",
+      "Rationale": "These are not merchandise. Including them would distort product revenue, average price and product rankings. Kept, not deleted, because they carry real financial value.",
+      "Impact / note": "Net value of this group: GBP -34,934.96."
+    },
+    {
+      "LogID": "CL-12",
+      "Issue": "Gift vouchers",
+      "Field(s)": "StockCode",
+      "Records affected": 34,
+      "Action": "Classified as LineType = 'Gift Voucher'.",
+      "Rationale": "Vouchers are a different revenue type from merchandise.",
+      "Impact / note": ""
+    },
+    {
+      "LogID": "CL-13",
+      "Issue": "Bad-debt adjustment lines (invoice prefix 'A', StockCode 'B', negative unit price)",
+      "Field(s)": "InvoiceNo, StockCode, UnitPrice",
+      "Records affected": 3,
+      "Action": "Classified as LineType = 'Bad Debt Adjustment'; excluded from analysis scope.",
+      "Rationale": "Accounting adjustments, not sales. They are the only rows with a negative UnitPrice.",
+      "Impact / note": "Net value: GBP -11,062.06."
+    },
+    {
+      "LogID": "CL-14",
+      "Issue": "Negative quantity without a cancellation invoice, zero price (stock write-offs)",
+      "Field(s)": "Quantity, UnitPrice, Description",
+      "Records affected": 1336,
+      "Action": "Classified as LineType = 'Stock Adjustment'; excluded from analysis scope.",
+      "Rationale": "Descriptions such as 'damaged', 'check', 'thrown away' show internal inventory write-offs, not customer returns. Counting them as returns would overstate return rates.",
+      "Impact / note": "All have no CustomerID."
+    },
+    {
+      "LogID": "CL-15",
+      "Issue": "Zero-price positive-quantity lines",
+      "Field(s)": "UnitPrice",
+      "Records affected": 1157,
+      "Action": "Classified as LineType = 'Zero-Price Item'; excluded from analysis scope.",
+      "Rationale": "Likely stock corrections, samples or free items. They add units but no revenue and would deflate average price.",
+      "Impact / note": "Cannot be confirmed from the file - hypothesis only."
+    },
+    {
+      "LogID": "CL-16",
+      "Issue": "Extreme quantities (|Quantity| >= 5,000)",
+      "Field(s)": "Quantity",
+      "Records affected": 11,
+      "Action": "Flagged IsExtremeQty; retained.",
+      "Rationale": "Outliers are not removed just because they are large. Two of them (74,215 and 80,995 units) are reversed within minutes by an equal and opposite cancellation by the same customer, so they net to zero. The rest are write-offs or large one-offs.",
+      "Impact / note": "Check results with and without these rows if you report averages."
+    },
+    {
+      "LogID": "CL-17",
+      "Issue": "Invoices with more than one timestamp",
+      "Field(s)": "InvoiceDate",
+      "Records affected": 43,
+      "Action": "Reported only - no change.",
+      "Rationale": "Timestamps differ by at most one minute within an invoice, which is consistent with processing time and does not affect any metric.",
+      "Impact / note": ""
+    },
+    {
+      "LogID": "CL-18",
+      "Issue": "Missing CustomerID",
+      "Field(s)": "CustomerID",
+      "Records affected": 135037,
+      "Action": "Retained as missing; added HasCustomerID flag. Not imputed.",
+      "Rationale": "An ID cannot be inferred. Dropping these rows would remove about a quarter of the data and bias revenue. Customer-level analysis (RFM, retention) must filter on HasCustomerID.",
+      "Impact / note": "Missingness is not random: 27.2% of UK lines vs 3.2% of non-UK lines. A possible explanation is guest/unregistered checkout - unverified hypothesis."
+    },
+    {
+      "LogID": "CL-19",
+      "Issue": "Missing Description",
+      "Field(s)": "Description",
+      "Records affected": 1454,
+      "Action": "Created ProductDescription: filled from the StockCode's most frequent description where available.",
+      "Rationale": "Descriptions are recoverable from the StockCode. Original Description column kept untouched.",
+      "Impact / note": "1,339 filled; 115 remain blank (no valid sale exists for that StockCode). All missing-description rows have zero price and no customer, which suggests they are internal stock records."
+    },
+    {
+      "LogID": "CL-20",
+      "Issue": "Several different descriptions for one StockCode",
+      "Field(s)": "Description, StockCode",
+      "Records affected": 7276,
+      "Action": "ProductDescription = most frequent description among valid sale lines for that StockCode.",
+      "Rationale": "Many variants are internal notes typed over the product name (e.g. 'check', 'wet/rusty'). Using one canonical name makes product-level reporting consistent.",
+      "Impact / note": "207 StockCodes had more than one description on valid sale lines. ASSUMPTION: a code is one product; genuine product renames over time would be masked."
+    },
+    {
+      "LogID": "CL-21",
+      "Issue": "Date validation",
+      "Field(s)": "InvoiceDate",
+      "Records affected": 536641,
+      "Action": "Validated - no change.",
+      "Rationale": "All timestamps parse as valid dates within 01 Dec 2010 - 09 Dec 2011, matching the source documentation.",
+      "Impact / note": "LIMITATION: December 2011 is a partial month (ends 9 Dec). Do not compare it with full months or compute YoY for December."
+    },
+    {
+      "LogID": "CL-22",
+      "Issue": "Derived fields",
+      "Field(s)": "LineAmount, YearMonth, LineType, flags",
+      "Records affected": 536641,
+      "Action": "Added LineAmount (Quantity x UnitPrice, 2 dp), YearMonth, LineType, IsCancellation, InAnalysisScope, HasCustomerID, IsExtremeQty, ProductDescription, RawRowID.",
+      "Rationale": "Supports revenue analysis and traceability back to the raw file.",
+      "Impact / note": "Raw columns are preserved; RawRowID = the row number in the original Excel sheet."
+    }
+  ],
+  "checks": [
+    {
+      "Check": "Row balance: raw = clean + removed duplicates",
+      "Result": "PASS",
+      "Detail": "541,909 = 536,641 + 5,268"
+    },
+    {
+      "Check": "No exact duplicate rows remain",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "No missing InvoiceNo / StockCode / Quantity / UnitPrice / InvoiceDate / Country",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "Every cancellation line has negative Quantity",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "No negative quantity on non-cancellation Product lines",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "No zero or negative price in analysis scope",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "Every line has exactly one LineType",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "RawRowID is unique",
+      "Result": "PASS",
+      "Detail": ""
+    },
+    {
+      "Check": "Invoice count unchanged by deduplication",
+      "Result": "PASS",
+      "Detail": "25,900 vs 25,900"
+    },
+    {
+      "Check": "Monetary reconciliation: raw total = clean total + removed duplicates",
+      "Result": "PASS",
+      "Detail": "9,747,747.93 = 9,726,006.95 + 21,740.98"
+    },
+    {
+      "Check": "Extreme +/- pairs net to zero",
+      "Result": "PASS",
+      "Detail": "net 0.00"
+    },
+    {
+      "Check": "Revenue bridge: Product net + other line types = clean total",
+      "Result": "PASS",
+      "Detail": ""
+    }
+  ],
+  "reconciliation": [
+    {
+      "Metric": "Rows",
+      "Raw": 541909,
+      "Clean": 536641,
+      "Removed": 5268,
+      "Note": "Only exact duplicates removed"
+    },
+    {
+      "Metric": "Total LineAmount, all lines (GBP)",
+      "Raw": 9747747.93,
+      "Clean": 9726006.95,
+      "Removed": 21740.98,
+      "Note": "Qty x UnitPrice"
+    },
+    {
+      "Metric": "Distinct InvoiceNo",
+      "Raw": 25900,
+      "Clean": 25900,
+      "Removed": 0,
+      "Note": "No invoice lost"
+    },
+    {
+      "Metric": "Distinct CustomerID",
+      "Raw": 4372,
+      "Clean": 4372,
+      "Removed": 0,
+      "Note": "No customer lost"
+    },
+    {
+      "Metric": "Distinct StockCode",
+      "Raw": 4070,
+      "Clean": 3958,
+      "Removed": 0,
+      "Note": "Fall = upper-casing merged case variants (not row removal)"
+    },
+    {
+      "Metric": "Cancellation rows",
+      "Raw": 9288,
+      "Clean": 9251,
+      "Removed": 37,
+      "Note": ""
+    }
+  ],
+  "bridge": {
+    "gross_product_sales": 10247219.32,
+    "product_cancellations": -475901.16,
+    "net_product_revenue": 9771318.16,
+    "other_lines_by_type": {
+      "Bad Debt Adjustment": -11062.06,
+      "Fee / Service": -34934.96,
+      "Gift Voucher": 685.81,
+      "Stock Adjustment": 0.0,
+      "Zero-Price Item": 0.0
+    },
+    "total_clean": 9726006.95
+  },
+  "line_types": [
+    {
+      "LineType": "Product",
+      "Rows": 531208,
+      "Amount": 9771318.16
+    },
+    {
+      "LineType": "Fee / Service",
+      "Rows": 2903,
+      "Amount": -34934.96
+    },
+    {
+      "LineType": "Stock Adjustment",
+      "Rows": 1336,
+      "Amount": 0.0
+    },
+    {
+      "LineType": "Zero-Price Item",
+      "Rows": 1157,
+      "Amount": 0.0
+    },
+    {
+      "LineType": "Gift Voucher",
+      "Rows": 34,
+      "Amount": 685.81
+    },
+    {
+      "LineType": "Bad Debt Adjustment",
+      "Rows": 3,
+      "Amount": -11062.06
+    }
+  ],
+  "missing": [
+    {
+      "Column": "InvoiceNo",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    },
+    {
+      "Column": "StockCode",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    },
+    {
+      "Column": "Description",
+      "Missing (raw)": 1454,
+      "% missing": 0.0027
+    },
+    {
+      "Column": "Quantity",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    },
+    {
+      "Column": "InvoiceDate",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    },
+    {
+      "Column": "UnitPrice",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    },
+    {
+      "Column": "CustomerID",
+      "Missing (raw)": 135080,
+      "% missing": 0.2493
+    },
+    {
+      "Column": "Country",
+      "Missing (raw)": 0,
+      "% missing": 0.0
+    }
+  ],
+  "clean_rows": 536641,
+  "dup_rows": 5268,
+  "dups_value": 21740.98,
+  "date_min_clean": "2010-12-01 08:26:00",
+  "date_max_clean": "2011-12-09 12:50:00",
+  "miss_uk": 0.2724291250254946,
+  "miss_non_uk": 0.03161347402947714
+}
